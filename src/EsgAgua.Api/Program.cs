@@ -38,7 +38,9 @@ builder.Services.AddHealthChecks().AddDbContextCheck<EsgAguaDbContext>("banco");
 // Banco: SQL Server. A connection string "Default" vem do appsettings.Development.json (LocalDB)
 // ou da variável de ambiente ConnectionStrings__Default (Docker).
 builder.Services.AddDbContext<EsgAguaDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("Default"),
+        // Tenta de novo em falhas passageiras de rede (comuns quando banco e API sobem juntos no Docker).
+        sql => sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null)));
 
 // Usuário logado (lido das claims do JWT a partir da Fase 6).
 builder.Services.AddHttpContextAccessor();

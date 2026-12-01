@@ -2,6 +2,8 @@
 
 Atividade avaliativa em grupo da FIAP (Análise e Desenvolvimento de Sistemas).
 Plano completo (Claude Doc): https://claude.ai/artifact/AAk4ZjKiooTv2XXh8Fpinf
+Repositório do grupo (GitHub, branch `main`): https://github.com/douglaasdg/monitora-agua-api
+Visão geral para o grupo: `README.md` (manter atualizado junto com este arquivo).
 
 ## Como trabalhar comigo
 
@@ -67,7 +69,8 @@ public async Task Get_ReturnsHttpStatusCode200()
 
 ## Status atual
 
-- **Fases 0 a 7 concluídas. Próxima: Fase 8 (Dockerfile + docker-compose, Postman, README, ZIPs).**
+- **Fases 0 a 8 concluídas.** Antes de entregar: rodar `scripts/gerar-zips.ps1` a partir do último commit e conferir os 2 ZIPs em `entrega/`.
+- Fase 8: `Dockerfile` multi-stage (sdk:8.0 → aspnet:8.0, porta 8080, usuário não-root), `.dockerignore`, `docker-compose.yml` (SQL Server 2022 com healthcheck via sqlcmd → API só sobe com o banco pronto; porta do SQL no host 14333; volume `sqlserver-dados`), `.env.example` (`SQL_SA_SENHA`, `JWT_CHAVE`; `.env` real fica fora do Git). `UseSqlServer` com `EnableRetryOnFailure`. Coleção Postman em `postman/` (22 requisições com testes, token salvo em variável, datas sorteadas no passado; ambientes Docker 8080 e Local 5266). `scripts/gerar-zips.ps1` (git archive do HEAD + Compress-Archive de `postman/`, confere Dockerfile/compose/Migrations e ausência de bin/obj/.vs/.env). README com Docker, Postman e entrega.
 - Fase 7: 35 testes passando (rodados 3 vezes seguidas, estáveis), sem banco real e sem internet. Teste no modelo do professor (`*_ReturnsHttpStatusCode200` com `EnsureSuccessStatusCode`) em todos os controllers: Auth, Leituras, Alertas (GET e PATCH), Relatorios.
 - Fase 6: 14 testes passando (5 novos de segurança). Conferido contra o LocalDB: login dos 3 usuários do seed, 401 com senha errada e e-mail inexistente (mesma mensagem), 401 sem token (ProblemDetails + `WWW-Authenticate: Bearer`), Morador vê só os próprios dados (empresa: 0 leituras; 404 ao gravar em imóvel alheio), 403 do Morador no relatório e no resolver, 429 na 6ª tentativa de login no minuto, API não sobe sem `Jwt:Chave`.
 - Fase 4: SQL conferido nos logs do EF: `COUNT(*)` + `OFFSET/FETCH` no banco, só as colunas do ViewModel, JOIN com Imoveis depois de paginar.
@@ -173,4 +176,4 @@ O enunciado pede "integrações complexas". No relatório por região, a API con
 
 Critérios para os endpoints não serem "CRUD simples": pelo menos um recebe dados e reage (regra que dispara alerta), pelo menos um calcula ou agrega (relatório por período) e a listagem paginada é de algo que cresce muito (leituras, alertas).
 
-**Próxima tarefa:** Fase 8. `Dockerfile` multi-stage na raiz (sdk:8.0 → aspnet:8.0) + `docker-compose.yml` (API + `mcr.microsoft.com/mssql/server:2022-latest`, `Jwt__Chave` e senha do `sa` via `.env` fora do ZIP), `.dockerignore`; coleção Postman (login salvando o token em variável, todos os endpoints); README (tema, arquitetura, como rodar local/Docker, endpoints, usuários de teste); montar e conferir os 2 ZIPs (sem `bin/`, `obj/`, `.vs/`).
+**Próxima tarefa:** revisão final do grupo e entrega. Manter README e CLAUDE.md atualizados a cada mudança; depois de qualquer alteração, commit, `git push` e gerar os ZIPs de novo.

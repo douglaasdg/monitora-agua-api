@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Entrega da atividade (ZIPs gerados por scripts/gerar-zips.ps1)
+entrega/

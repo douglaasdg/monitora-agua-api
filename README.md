@@ -4,11 +4,42 @@ API REST em **.NET 8** para o tema ESG 7 (*Acesso à água e preservação de re
 
 Sensores de residências e empresas enviam leituras de consumo. A API **detecta vazamentos e desperdício automaticamente**. Ela também gera um **relatório de impacto hídrico por região**, que cruza o consumo com a **chuva real do período** (API pública Open-Meteo) e sugere um plano de mitigação.
 
-> **Andamento:** as Fases 0 a 7 estão concluídas e os 35 testes passam. Falta a Fase 8: Dockerfile, coleção do Postman e montagem dos ZIPs. O detalhe de cada fase está em [`CLAUDE.md`](CLAUDE.md).
+> **Andamento:** todas as fases (0 a 8) estão concluídas: API, 35 testes, Docker, coleção do Postman e script dos ZIPs de entrega. O detalhe de cada fase está em [`CLAUDE.md`](CLAUDE.md).
 
 ---
 
-## Como rodar
+## Como rodar com Docker (API + SQL Server)
+
+Não precisa instalar .NET nem SQL Server: só o [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+1. Copie o arquivo de exemplo e, se quiser, troque a senha e a chave:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+2. Suba os dois containers. A primeira vez demora alguns minutos, porque baixa as imagens.
+
+   ```powershell
+   docker compose up --build
+   ```
+
+3. Abra o Swagger em **http://localhost:8080/swagger**.
+
+O `docker-compose.yml` sobe o SQL Server 2022 primeiro e só inicia a API quando o banco já responde. Ao subir, a API cria o banco, aplica as migrations e grava os usuários de teste. Os dados ficam guardados num volume do Docker.
+
+| Comando | Para quê |
+|---|---|
+| `docker compose up --build -d` | Sobe em segundo plano |
+| `docker compose logs -f api` | Mostra os logs da API |
+| `docker compose down` | Para os containers e mantém os dados |
+| `docker compose down -v` | Para os containers e **apaga** o banco |
+
+Para olhar as tabelas pelo SSMS ou pelo Azure Data Studio, conecte em `localhost,14333`, usuário `sa`, com a senha do `.env`.
+
+---
+
+## Como rodar sem Docker
 
 **Pré-requisitos:**
 - .NET SDK 8 ou mais novo
@@ -49,6 +80,53 @@ dotnet ef database drop --project src/EsgAgua.Api --force  # zera o banco; o see
 ```
 
 O health check fica em `http://localhost:5266/health`.
+
+---
+
+## Coleção do Postman
+
+A pasta [`postman/`](postman) tem a coleção e dois ambientes:
+
+| Arquivo | Para quê |
+|---|---|
+| `EsgAgua-API.postman_collection.json` | 22 requisições em 5 pastas, cada uma com testes automáticos |
+| `EsgAgua-Docker.postman_environment.json` | `baseUrl` = `http://localhost:8080` |
+| `EsgAgua-Local.postman_environment.json` | `baseUrl` = `http://localhost:5266` |
+
+**Para usar:**
+
+1. No Postman, clique em **Import** e arraste os 3 arquivos.
+2. Escolha o ambiente (Docker ou Local) no canto superior direito.
+3. Rode **1. Autenticação → Login Admin**. O token fica salvo e as outras requisições já o usam.
+4. Para rodar tudo de uma vez, clique na coleção, depois em **Run**, e rode na ordem.
+
+O que a coleção cobre:
+- login e as falhas de login;
+- leitura normal;
+- 3 leituras de madrugada que geram um **vazamento**;
+- 700 L num imóvel de 600 L/dia, que geram um **desperdício**;
+- resolver o alerta (200) e resolver de novo (409);
+- o relatório da região;
+- os erros 400, 401, 403 e 404.
+
+As datas das leituras são sorteadas no passado, então dá para rodar a coleção várias vezes sem gerar leitura duplicada.
+
+---
+
+## Entrega (ZIPs)
+
+O script abaixo gera os dois arquivos da entrega na pasta `entrega/`, que fica fora do Git:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/gerar-zips.ps1
+```
+
+| Arquivo | Conteúdo |
+|---|---|
+| `EsgAgua-codigo-fonte.zip` | O código do último commit, com `Dockerfile`, `docker-compose.yml` e `Migrations/` |
+| `EsgAgua-postman.zip` | A coleção e os 2 ambientes |
+
+O ZIP do código sai com `git archive`, ou seja, só com o que está commitado. Por isso nunca leva `bin/`, `obj/`, `.vs/` nem o `.env`. O script também confere o conteúdo e avisa se faltar algo obrigatório.
 
 ---
 
@@ -175,8 +253,13 @@ Além desses, há testes de:
 EsgAgua.sln
 src/EsgAgua.Api/      → a API
 tests/EsgAgua.Tests/  → testes xUnit
+postman/              → coleção e ambientes do Postman
+scripts/              → gerar-zips.ps1 (ZIPs da entrega)
+Dockerfile            → imagem da API (build multi-stage)
+docker-compose.yml    → API + SQL Server
+.env.example          → modelo das variáveis do Docker (copiar para .env)
 CLAUDE.md             → plano, decisões e andamento de cada fase
 dotnet-tools.json     → versão do dotnet-ef usada no projeto
 ```
 
-> **Atenção:** a chave JWT em `appsettings.Development.json` e as senhas do seed são **apenas para desenvolvimento**. No Docker e em produção, a chave vem da variável de ambiente `Jwt__Chave`.
+> **Atenção:** a chave JWT em `appsettings.Development.json` e as senhas do seed são **apenas para desenvolvimento**. No Docker e em produção, a chave e a senha do banco vêm do `.env`, que nunca vai para o Git nem para o ZIP.

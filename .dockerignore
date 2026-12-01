@@ -1,0 +1,13 @@
+# Só o necessário vai para o build da imagem (mais rápido e sem segredos).
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/*.user
+.git/
+.env
+tests/
+postman/
+entrega/
+scripts/
+*.md

@@ -1,0 +1,641 @@
+{
+  "info": {
+    "name": "EsgAgua API - Monitoramento de Água (ESG 7)",
+    "_postman_id": "6f1d6c1e-3b0a-4d8e-9a51-2f7c1e0a9b41",
+    "description": "Coleção da EsgAgua API (FIAP, tema ESG 7).\n\nComo usar:\n1. Escolha o ambiente \"EsgAgua - Docker\" (porta 8080) ou \"EsgAgua - Local\" (porta 5266).\n2. Rode \"1. Autenticação > Login Admin\": o token fica salvo na variável {{token}} e todas as outras requisições usam.\n3. Ou rode a coleção inteira no Collection Runner, na ordem: cada requisição tem testes automáticos.\n\nAs datas das leituras são calculadas na hora (dias aleatórios no passado), então a coleção pode ser rodada várias vezes sem gerar leitura duplicada.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "token", "value": "" },
+    { "key": "tokenMorador", "value": "" },
+    { "key": "leituraId", "value": "" },
+    { "key": "alertaId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Funções de data usadas pelas requisições (dias aleatórios no passado, em UTC).",
+          "// Sem 'const'/'let' de propósito: assim 'utils' fica visível nos scripts de cada requisição.",
+          "utils = {",
+          "  diaAleatorio: function () { return 2 + Math.floor(Math.random() * 300); },",
+          "  utc: function (diasAtras, hora, minuto) {",
+          "    const d = new Date();",
+          "    d.setUTCDate(d.getUTCDate() - diasAtras);",
+          "    d.setUTCHours(hora, minuto || 0, 0, 0);",
+          "    return d.toISOString();",
+          "  },",
+          "  diaBrasilia: function (diasAtras) {",
+          "    const d = new Date(Date.now() - 3 * 60 * 60 * 1000);",
+          "    d.setUTCDate(d.getUTCDate() - diasAtras);",
+          "    return d.toISOString().slice(0, 10);",
+          "  }",
+          "};"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Infra",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/health",
+            "description": "Responde Healthy quando a API e o banco estão no ar."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 Healthy', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.text()).to.eql('Healthy');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Autenticação",
+      "item": [
+        {
+          "name": "Login Admin",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin@esgagua.com\",\n  \"senha\": \"Admin@123\"\n}" },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Troca e-mail e senha por um JWT (60 min). O token é salvo em {{token}} e usado pelas demais requisições."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com token', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.token).to.be.a('string').and.not.empty;",
+                  "  pm.expect(json.usuario.perfil).to.eql('Admin');",
+                  "  pm.collectionVariables.set('token', json.token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login Morador",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"morador@esgagua.com\",\n  \"senha\": \"Morador@123\"\n}" },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Morador dono dos imóveis 1 e 2. Token salvo em {{tokenMorador}} (usado nos testes de permissão)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com perfil Morador', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.usuario.perfil).to.eql('Morador');",
+                  "  pm.collectionVariables.set('tokenMorador', json.token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login com senha errada (401)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin@esgagua.com\",\n  \"senha\": \"senha-errada\"\n}" },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Mesma resposta para senha errada e e-mail inexistente. Depois de 5 tentativas no minuto, a API responde 429."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 em ProblemDetails', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().title).to.eql('Credenciais inválidas');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Leituras",
+      "item": [
+        {
+          "name": "Registrar leitura",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 2,\n  \"dataHora\": \"{{dataHoraLeitura}}\",\n  \"volumeLitros\": 12.5,\n  \"vazaoLitrosMin\": 3.0\n}" },
+            "url": "{{baseUrl}}/api/leituras",
+            "description": "Leitura comum do sensor (horário comercial, consumo baixo): 201 sem alertas. dataHora em UTC."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('dataHoraLeitura', utils.utc(utils.diaAleatorio(), 15, Math.floor(Math.random() * 59)));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created com Location', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.response.to.have.header('Location');",
+                  "  pm.collectionVariables.set('leituraId', pm.response.json().leitura.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Buscar leitura por id",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/leituras/{{leituraId}}",
+            "description": "Usa o id salvo por \"Registrar leitura\"."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com a leitura', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get('leituraId')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar leituras (paginado)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/leituras?page=1&pageSize=5",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "leituras"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "pageSize", "value": "5" },
+                { "key": "imovelId", "value": "2", "disabled": true },
+                { "key": "inicio", "value": "2026-11-01T00:00:00Z", "disabled": true },
+                { "key": "fim", "value": "2026-12-01T00:00:00Z", "disabled": true }
+              ]
+            },
+            "description": "Paginação no banco. Resposta: items, page, pageSize, totalItems, totalPages. pageSize máximo 100."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com metadados de paginação', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.keys('items', 'page', 'pageSize', 'totalItems', 'totalPages');",
+                  "  pm.expect(json.items.length).to.be.at.most(5);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vazamento 1/3 (madrugada)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 2,\n  \"dataHora\": \"{{madrugada1}}\",\n  \"volumeLitros\": 3,\n  \"vazaoLitrosMin\": 2.0\n}" },
+            "url": "{{baseUrl}}/api/leituras",
+            "description": "Regra de vazamento: 3 leituras seguidas entre 0h e 5h (Brasília) com vazão > 0. 04:00/04:30/05:00 UTC = 01:00/01:30/02:00 em Brasília."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const dia = utils.diaAleatorio();",
+                  "pm.collectionVariables.set('madrugada1', utils.utc(dia, 4, 0));",
+                  "pm.collectionVariables.set('madrugada2', utils.utc(dia, 4, 30));",
+                  "pm.collectionVariables.set('madrugada3', utils.utc(dia, 5, 0));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 ainda sem alerta', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().alertasGerados).to.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vazamento 2/3 (madrugada)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 2,\n  \"dataHora\": \"{{madrugada2}}\",\n  \"volumeLitros\": 3,\n  \"vazaoLitrosMin\": 2.1\n}" },
+            "url": "{{baseUrl}}/api/leituras"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 ainda sem alerta', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().alertasGerados).to.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vazamento 3/3 (gera alerta)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 2,\n  \"dataHora\": \"{{madrugada3}}\",\n  \"volumeLitros\": 3,\n  \"vazaoLitrosMin\": 1.8\n}" },
+            "url": "{{baseUrl}}/api/leituras",
+            "description": "Terceira leitura seguida com vazão: a API gera o alerta de Vazamento (severidade Media, menor vazão 1,8 L/min)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 com alerta de Vazamento', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const alerta = pm.response.json().alertasGerados[0];",
+                  "  pm.expect(alerta.tipo).to.eql('Vazamento');",
+                  "  pm.expect(alerta.severidade).to.eql('Media');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Desperdício (gera alerta)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 1,\n  \"dataHora\": \"{{dataHoraDesperdicio}}\",\n  \"volumeLitros\": 700,\n  \"vazaoLitrosMin\": 10\n}" },
+            "url": "{{baseUrl}}/api/leituras",
+            "description": "Imóvel 1 tem limite de 600 L/dia: 700 L geram alerta de Desperdicio (117% do limite). O id do alerta é salvo em {{alertaId}}."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('dataHoraDesperdicio', utils.utc(utils.diaAleatorio(), 14, Math.floor(Math.random() * 59)));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 com alerta de Desperdicio', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const alerta = pm.response.json().alertasGerados[0];",
+                  "  pm.expect(alerta.tipo).to.eql('Desperdicio');",
+                  "  pm.collectionVariables.set('alertaId', alerta.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Leitura inválida (400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 0,\n  \"dataHora\": \"2099-01-01T00:00:00Z\",\n  \"volumeLitros\": -5,\n  \"vazaoLitrosMin\": 9999\n}" },
+            "url": "{{baseUrl}}/api/leituras",
+            "description": "FluentValidation: devolve 400 com a lista de erros por campo, em português."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 com erros por campo', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  const erros = pm.response.json().errors;",
+                  "  pm.expect(erros).to.have.all.keys('imovelId', 'dataHora', 'volumeLitros', 'vazaoLitrosMin');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Morador em imóvel de outro usuário (404)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenMorador}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imovelId\": 3,\n  \"volumeLitros\": 1,\n  \"vazaoLitrosMin\": 0\n}" },
+            "url": "{{baseUrl}}/api/leituras",
+            "description": "O imóvel 3 é da empresa: para o morador ele não existe."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('404', () => pm.response.to.have.status(404));"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Alertas",
+      "item": [
+        {
+          "name": "Listar alertas pendentes (paginado)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/alertas?resolvido=false&page=1&pageSize=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "alertas"],
+              "query": [
+                { "key": "resolvido", "value": "false" },
+                { "key": "page", "value": "1" },
+                { "key": "pageSize", "value": "10" },
+                { "key": "tipo", "value": "Vazamento", "disabled": true },
+                { "key": "imovelId", "value": "1", "disabled": true }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 só com pendentes', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.response.json().items.forEach(a => pm.expect(a.resolvido).to.be.false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resolver alerta (Admin)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/alertas/{{alertaId}}/resolver",
+            "description": "Usa o alerta de desperdício gerado em \"2. Leituras\"."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 e resolvido', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.resolvido).to.be.true;",
+                  "  pm.expect(json.resolvidoEm).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resolver de novo (409)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/alertas/{{alertaId}}/resolver"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('409 já resolvido', () => pm.response.to.have.status(409));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Morador tenta resolver (403)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenMorador}}", "type": "string" }] },
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/alertas/{{alertaId}}/resolver",
+            "description": "Somente Admin resolve alertas."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Relatórios",
+      "item": [
+        {
+          "name": "Relatório da região (últimos 30 dias)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/relatorios/regioes/1?inicio={{inicioRelatorio}}&fim={{fimRelatorio}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "relatorios", "regioes", "1"],
+              "query": [
+                { "key": "inicio", "value": "{{inicioRelatorio}}" },
+                { "key": "fim", "value": "{{fimRelatorio}}" }
+              ]
+            },
+            "description": "Consumo da região x limites x chuva real do período (Open-Meteo), risco hídrico e plano de mitigação. Região 1 = São Paulo - Zona Sul; 2 = Campinas. Datas em yyyy-MM-dd (horário de Brasília)."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('inicioRelatorio', utils.diaBrasilia(30));",
+                  "pm.variables.set('fimRelatorio', utils.diaBrasilia(1));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com risco e plano', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.regiao).to.eql('São Paulo - Zona Sul');",
+                  "  pm.expect(['Baixo', 'Moderado', 'Alto']).to.include(json.riscoHidrico);",
+                  "  pm.expect(json.planoDeMitigacao).to.not.be.empty;",
+                  "});",
+                  "pm.test('chuva da Open-Meteo (ou aviso se a API externa falhou)', () => {",
+                  "  const chuva = pm.response.json().chuva;",
+                  "  if (chuva.disponivel) { pm.expect(chuva.totalMm).to.be.a('number'); }",
+                  "  else { pm.expect(chuva.aviso).to.be.a('string'); }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Período inválido (400)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/relatorios/regioes/1?inicio=2026-11-20&fim=2026-11-01"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 no campo fim', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().errors).to.have.property('fim');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Região inexistente (404)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/relatorios/regioes/999?inicio=2026-11-01&fim=2026-11-20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('404', () => pm.response.to.have.status(404));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Morador pede relatório (403)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenMorador}}", "type": "string" }] },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/relatorios/regioes/1?inicio=2026-11-01&fim=2026-11-20",
+            "description": "Relatório da região inteira é só para Admin."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sem token (401)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/relatorios/regioes/1?inicio=2026-11-01&fim=2026-11-20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('401', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
